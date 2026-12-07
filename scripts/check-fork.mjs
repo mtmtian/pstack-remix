@@ -319,6 +319,20 @@ export const REQUIRED = [
     section: "pr-language",
   },
   {
+    id: "worker-edit-tool-limit",
+    file: "skills/poteto-mode/worker.md",
+    pattern: /When your kickoff limits the tools that may change files, every command that writes a file is a change:[^\n]*End your report with a list of each file you created, changed or deleted, the tool that changed it, and each command you ran that wrote to it\./,
+    hint: "a worker counts shell writes against a file-tool limit and reports each changed file with the tool that changed it",
+    section: "worker-file-tool-limits",
+  },
+  {
+    id: "lead-edit-tool-check",
+    file: "skills/poteto-mode/SKILL.md",
+    pattern: /When the brief limited the tools that may change files, compare the worker's file list with `git status` and the diff\./,
+    hint: "the lead checks a worker's file list against git status and the diff",
+    section: "worker-file-tool-limits",
+  },
+  {
     id: "t3-catalog-preview",
     file: "references/t3-runtime.md",
     pattern: /config\.mjs resolve --host t3/,
