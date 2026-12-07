@@ -251,7 +251,7 @@ class XAgentTests(unittest.TestCase):
         result, meta = self.run_case("pass", "codex", out=out)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((meta["status"], meta["reason"], meta["completed"], meta["exit"]), ("BLOCKED", "disk_full", True, None))
-        self.assertIn("refusing to start codex", result.stderr)
+        self.assertIn("xagent: refused to start codex", result.stderr)
         self.assertIn("MiB free, below the start minimum (XAGENT_MIN_FREE_MB) of 1e+12 MiB", result.stderr)
         self.assertIn("refused to start codex", (out / "agent.log").read_text())
         self.assertFalse(captured.exists(), "the worker must not start")
@@ -272,6 +272,7 @@ class XAgentTests(unittest.TestCase):
         cases = (
             ("codex", "Error: failed to write rollout: No space left on device (os error 28)\nexiting"),
             ("claude", "Error: ENOSPC: no space left on device, write"),
+            ("grok", "[Error: ENOSPC: no space left on device, write] {\n  errno: -28,\n  code: 'ENOSPC'\n}"),
             ("pi", "OSError: [Errno 28] No space left on device: '/tmp/x'"),
             ("gemini", 'AGY_ERROR: {"short_error":"write failed: no space left on device","retryable":false}'),
         )
