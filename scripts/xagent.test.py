@@ -119,6 +119,8 @@ class XAgentTests(unittest.TestCase):
         self.env = {**os.environ, "PATH": str(self.binaries) + os.pathsep + os.environ["PATH"]}
         self.env.pop("XAGENT_DEPTH", None)
         self.env.pop("XAGENT_EPHEMERAL", None)
+        # No start minimum unless a test sets one, so neither the host's free space nor its environment decides a run.
+        self.env["XAGENT_MIN_FREE_MB"] = "0"
 
     def git(self, *args):
         return subprocess.run(["git", "-C", str(self.work), *args], check=True, capture_output=True)
@@ -250,8 +252,8 @@ class XAgentTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((meta["status"], meta["reason"], meta["completed"], meta["exit"]), ("BLOCKED", "disk_full", True, None))
         self.assertIn("refusing to start codex", result.stderr)
-        self.assertIn("MiB free, below the 1e+12 MiB xagent requires", result.stderr)
-        self.assertIn("refusing to start codex", (out / "agent.log").read_text())
+        self.assertIn("MiB free, below the start minimum (XAGENT_MIN_FREE_MB) of 1e+12 MiB", result.stderr)
+        self.assertIn("refused to start codex", (out / "agent.log").read_text())
         self.assertFalse(captured.exists(), "the worker must not start")
         waited = self.xagent_wait(out)
         self.assertEqual(waited.stdout, f"{out.resolve()} status=BLOCKED completed=true reason=disk_full\n")
@@ -265,12 +267,13 @@ class XAgentTests(unittest.TestCase):
                 self.assertFalse((out / "meta.json").exists())
 
     def test_given_a_cli_crashes_on_a_full_disk_then_the_dropout_reason_is_disk_full(self):
-        # Each runtime's own wording: Rust (codex), Node (claude, pi), Python, and a JSON-wrapped Node error.
+        # Each runtime's own wording: Rust (codex), Node (claude), Python (pi), and agy's AGY_ERROR, which also says not
+        # retryable: the full disk is the cause to report.
         cases = (
-            ("codex", "Error: failed to write rollout: No space left on device (os error 28)"),
+            ("codex", "Error: failed to write rollout: No space left on device (os error 28)\nexiting"),
             ("claude", "Error: ENOSPC: no space left on device, write"),
             ("pi", "OSError: [Errno 28] No space left on device: '/tmp/x'"),
-            ("gemini", 'AGY_ERROR: {"short_error":"ENOSPC","retryable":false}'),
+            ("gemini", 'AGY_ERROR: {"short_error":"write failed: no space left on device","retryable":false}'),
         )
         for agent, line in cases:
             with self.subTest(agent=agent):
@@ -279,33 +282,44 @@ class XAgentTests(unittest.TestCase):
                 result, meta = self.run_case("pass", agent, out=out)  # XAGENT_TEST_STDERR makes the stub fail
                 self.assertEqual(result.returncode, 3, result.stderr)
                 self.assertEqual((meta["status"], meta["reason"]), ("DROPOUT", "disk_full"))
-                self.assertIn(f"xagent: {agent} failed on a full disk: the end of agent.log reports no space left on device (ENOSPC)", result.stderr)
+                self.assertIn(f"xagent: {agent} failed on a full disk: agent.log ends with a no-space-left-on-device error (ENOSPC)", result.stderr)
                 self.assertIn("failed on a full disk", (out / "agent.log").read_text())
 
-    def test_given_a_no_space_message_only_early_in_a_long_log_then_the_failure_stays_process_failed(self):
-        self.env["XAGENT_TEST_STDERR"] = "a worker's tool output quoted ENOSPC\n" + "later output\n" * 600 + "Error: model overloaded"
-        result, meta = self.run_case("pass", "codex")
-        self.assertEqual((meta["status"], meta["reason"]), ("DROPOUT", "process_failed"))
-        self.assertNotIn("full disk", result.stderr)
+    def test_given_no_space_words_that_are_not_the_clis_own_error_then_the_failure_keeps_its_own_reason(self):
+        # codex logs its tool output: code it read, a no-space line long before the end, and Node's file-watcher ENOSPC.
+        cases = (
+            'DISK_FULL = re.compile(r"No space left on device|os error 28")\nError: stream disconnected',
+            "Error: No space left on device (os error 28)\n" + "later output\n" * 30 + "Error: model overloaded",
+            "Error: ENOSPC: System limit for number of file watchers reached, watch '/w'",
+        )
+        for number, log in enumerate(cases):
+            with self.subTest(log=log[:40]):
+                self.env["XAGENT_TEST_STDERR"] = log
+                result, meta = self.run_case("pass", "codex", out=self.base / f"not-disk-{number}")
+                self.assertEqual((meta["status"], meta["reason"]), ("DROPOUT", "process_failed"))
+                self.assertNotIn("full disk", result.stderr)
 
-    def test_given_a_cli_crashes_silently_after_the_disk_filled_up_then_the_dropout_reason_is_disk_full(self):
-        # A full disk also swallows the CLI's own error, so the free space measured after the crash decides; it runs in-process
-        # because no test can fill the disk between xagent's start check and the crash.
+    def load_xagent(self):
         loader = importlib.machinery.SourceFileLoader("xagent_under_test", str(XAGENT))
         xagent = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
         loader.exec_module(xagent)
-        checks = []
-        def filled_after_start(paths, need_mb):
-            checks.append(need_mb)
-            return None if len(checks) == 1 else (str(paths[0]), 12.0)
-        xagent.short_of_space = filled_after_start
-        out = self.base / "silent-crash"
-        stdout, stderr = io.StringIO(), io.StringIO()
-        with mock.patch.dict(os.environ, {**self.env, "XAGENT_TEST_CASE": "crash"}, clear=True), mock.patch.object(sys, "argv", self.args(out, "codex")), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            code = xagent.main()
-        meta = json.loads((out / "meta.json").read_text())
-        self.assertEqual((code, meta["status"], meta["reason"], meta["exit"]), (3, "DROPOUT", "disk_full", 1))
-        self.assertIn(f"has 12 MiB free, below the 1024 MiB xagent requires", stderr.getvalue())
+        return xagent
+
+    def test_given_a_cli_crashes_silently_on_a_full_disk_then_the_dropout_reason_is_disk_full(self):
+        # A full disk also swallows the CLI's own error, so the free space after the crash decides. It runs in-process with
+        # a full-disk mark no real disk is under, because no test can fill the disk.
+        for agent, fallback in (("codex", "process_failed"), ("claude", "execution_error")):
+            for full_disk_mb, reason in ((1e12, "disk_full"), (0, fallback)):
+                with self.subTest(agent=agent, full_disk_mb=full_disk_mb):
+                    xagent = self.load_xagent()
+                    xagent.FULL_DISK_MB = full_disk_mb
+                    out = self.base / f"silent-{agent}-{reason}"
+                    stdout, stderr = io.StringIO(), io.StringIO()
+                    with mock.patch.dict(os.environ, {**self.env, "XAGENT_TEST_CASE": "crash"}, clear=True), mock.patch.object(sys, "argv", self.args(out, agent)), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                        code = xagent.main()
+                    meta = json.loads((out / "meta.json").read_text())
+                    self.assertEqual((code, meta["status"], meta["reason"], meta["exit"]), (3, "DROPOUT", reason, 1))
+                    self.assertEqual("below the full-disk mark of 1e+12 MiB" in stderr.getvalue(), reason == "disk_full", stderr.getvalue())
 
     def test_given_xagent_died_without_a_receipt_on_a_full_disk_when_waited_then_the_reason_is_disk_full(self):
         out = self.base / "unrecorded"
@@ -313,10 +327,10 @@ class XAgentTests(unittest.TestCase):
         gone = subprocess.Popen(["true"])
         gone.wait()
         (out / "meta.json").write_text(json.dumps({"status": None, "completed": False, "reason": "incomplete", "pid": gone.pid}))
-        self.env["XAGENT_MIN_FREE_MB"] = "1e12"
-        self.assertEqual(self.xagent_wait(out).stdout, f"{out.resolve()} status=DROPOUT completed=false reason=disk_full\n")
-        self.env.pop("XAGENT_MIN_FREE_MB")
-        self.assertEqual(self.xagent_wait(out).stdout, f"{out.resolve()} status=DROPOUT completed=false reason=killed\n")
+        xagent = self.load_xagent()
+        self.assertEqual(xagent.outcome(out, 0), ("DROPOUT", False, "killed"))
+        xagent.FULL_DISK_MB = 1e12
+        self.assertEqual(xagent.outcome(out, 0), ("DROPOUT", False, "disk_full"))
 
     def test_given_another_cli_logs_an_agy_error_line_then_its_failure_stays_process_failed(self):
         self.env["XAGENT_TEST_STDERR"] = 'AGY_ERROR: {"short_error":"User location is not supported","retryable":false}'

@@ -16,7 +16,6 @@ import signal
 import stat
 import subprocess
 import sys
-import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parent
@@ -86,10 +85,16 @@ def now():
 # 2026-12-07 a codex review crashed on a full disk and its receipt said only process_failed, or incomplete when xagent
 # itself could not finish the receipt.
 DEFAULT_MIN_FREE_MB = 1024
-# How a CLI that crashed on a full disk says so: libc's text, Node's ENOSPC, Rust's "os error 28", Python's "[Errno 28]".
-# Only the end of agent.log is searched, because a worker's own tool output earlier in the log may quote these words.
-DISK_FULL = re.compile(r"ENOSPC|No space left on device|\bos error 28\b|\[Errno 28\]", re.IGNORECASE)
-DISK_FULL_TAIL = 4096
+# Below this many MiB free a filesystem counts as full when a run has already failed. It is separate from the start
+# minimum, which only reserves headroom: a run that fails for its own reason on a disk that merely dropped under that
+# headroom keeps its own reason.
+FULL_DISK_MB = 16
+# A no-space error as a crashing CLI prints it: an error line (Node's "Error: ENOSPC: no space left on device", Rust's
+# "Error: ... (os error 28)", Python's "OSError: [Errno 28] ...", agy's AGY_ERROR) among the last lines of agent.log.
+# codex writes its tool output to agent.log too, so a worker that only read such words in code does not match, and a bare
+# ENOSPC does not either, since Node also uses it for the file-watcher limit.
+DISK_FULL = re.compile(r"^\s*(?:[\w.]*error\b|fatal\b|panic|thread '[^']*' panicked).*(?:no space left on device|\bos error 28\b|\[errno 28\])", re.IGNORECASE)
+DISK_FULL_LINES = 20
 
 
 def min_free_mb():
@@ -99,6 +104,18 @@ def min_free_mb():
     except ValueError:
         return None
     return value if math.isfinite(value) and value >= 0 else None
+
+
+def existing(path):
+    """path, or its nearest existing ancestor: the filesystem an out_dir not yet created will be on."""
+    while not path.exists() and path.parent != path:
+        path = path.parent
+    return path
+
+
+def space_paths(out, workdir):
+    # TMPDIR is read directly: tempfile.gettempdir() writes a probe file and raises on a full disk.
+    return [existing(out), workdir, Path.home(), Path(os.environ.get("TMPDIR") or "/tmp")]
 
 
 def short_of_space(paths, need_mb):
@@ -119,17 +136,48 @@ def short_of_space(paths, need_mb):
     return None
 
 
-def space_note(shortage, need_mb):
+def space_note(shortage, need_mb, what):
     path, free = shortage
-    return f"{path} has {free:.0f} MiB free, below the {need_mb:g} MiB xagent requires (XAGENT_MIN_FREE_MB)"
+    return f"{path} has {free:.0f} MiB free, below {what} of {need_mb:g} MiB"
 
 
-def disk_full_note(log_text, paths, need_mb):
-    """Why a failed run counts as a full disk, or None: its log ends with a no-space error, or a filesystem is now short."""
-    if DISK_FULL.search(log_text[-DISK_FULL_TAIL:]):
-        return "the end of agent.log reports no space left on device (ENOSPC)"
-    shortage = short_of_space(paths, need_mb)
-    return space_note(shortage, need_mb) if shortage else None
+def failure_reason(agent, log_text, paths=()):
+    """Return (reason, note) for a run that exited non-zero.
+
+    disk_full, with a note saying why, when agent.log ends with a no-space error or a filesystem in paths is full;
+    not_retryable when agy's own log declares the failure so; else process_failed.
+    """
+    if any(DISK_FULL.search(line) for line in [line for line in log_text.splitlines() if line.strip()][-DISK_FULL_LINES:]):
+        return "disk_full", "agent.log ends with a no-space-left-on-device error (ENOSPC)"
+    if agent == "gemini":
+        for line in AGY_ERROR.findall(log_text):
+            try:
+                if json.loads(line).get("retryable") is False:
+                    return "not_retryable", None
+            except (ValueError, RecursionError):
+                pass
+    shortage = short_of_space(paths, FULL_DISK_MB)
+    if shortage:
+        return "disk_full", space_note(shortage, FULL_DISK_MB, "the full-disk mark")
+    return "process_failed", None
+
+
+def report_disk_full(agent, out, note):
+    note = f"xagent: {agent} failed on a full disk: {note}; free disk space, then rerun into a new out_dir"
+    print(note, file=sys.stderr)
+    with contextlib.suppress(OSError), (out / "agent.log").open("a") as log:
+        log.write(f"\n{note}\n")
+
+
+def block(agent, out, meta, reason, note):
+    """Record a BLOCKED attempt that never ran its worker, with note in agent.log, and return xagent's exit code."""
+    meta.update(status="BLOCKED", reason=reason, completed=True)
+    # Best effort: a disk too full for the receipt still gets the note on stderr from the caller.
+    with contextlib.suppress(OSError):
+        (out / "agent.log").write_text(note + "\n")
+        write_meta(out, meta)
+    print(f"{agent} BLOCKED 0s -> {out}")
+    return 0
 
 
 def agent_spec(value):
@@ -160,18 +208,6 @@ def resolved_models(agent, payload, log):
         return [match.group(1)] if match else None
     usage = payload.get("modelUsage") if isinstance(payload, dict) and agent in MODEL_MATCHES else None
     return sorted(usage) if isinstance(usage, dict) and usage else None
-
-
-def failure_reason(agent, log_text):
-    """not_retryable when the CLI's own log declares the failure so (only agy does), else process_failed."""
-    if agent == "gemini":
-        for line in AGY_ERROR.findall(log_text):
-            try:
-                if json.loads(line).get("retryable") is False:
-                    return "not_retryable"
-            except (ValueError, RecursionError):
-                pass
-    return "process_failed"
 
 
 def classify(code, timed_out, text):
@@ -306,7 +342,7 @@ def lost_startup_race(log, offset):
     with log.open("rb") as stream:
         stream.seek(offset)
         text = stream.read().decode(errors="replace")
-    return AGY_LOST_RACE in text.splitlines() and failure_reason("gemini", text) != "not_retryable"
+    return AGY_LOST_RACE in text.splitlines() and failure_reason("gemini", text)[0] != "not_retryable"
 
 
 def run_process(agent, args, workdir, out, stdout_path, timeout, env):
@@ -418,8 +454,7 @@ def outcome(out, waited, exited=False):
     if exited:
         # Still unfinished after its xagent exited: xagent itself was killed, or a full disk stopped it from recording an
         # outcome.
-        need = min_free_mb()
-        return "DROPOUT", False, "disk_full" if short_of_space([out], DEFAULT_MIN_FREE_MB if need is None else need) else "killed"
+        return "DROPOUT", False, "disk_full" if short_of_space([out], FULL_DISK_MB) else "killed"
     if alive(meta.get("pid")):
         return None
     # xagent records its outcome before it exits, so the exit just seen may have come after the read above: read again.
@@ -479,15 +514,20 @@ def main():
         parser.error("workdir must be a directory and prompt_file must exist")
     if workdir == out:
         parser.error("out_dir must be separate from workdir")
-    brief = options.prompt_file.read_text()
-    out.mkdir(parents=True, exist_ok=True)
-    if any(out.iterdir()):
-        parser.error("out_dir must be empty; use a new directory for each retry")
     need_mb = min_free_mb()
     if need_mb is None:
         parser.error("XAGENT_MIN_FREE_MB must be a non-negative number of MiB")
-    space_paths = [out, workdir, Path.home(), Path(tempfile.gettempdir())]
-    shortage = short_of_space(space_paths, need_mb)
+    brief = options.prompt_file.read_text()
+    # Measured before anything is written: a disk too full even for the out_dir still gets the refusal on stderr.
+    paths = space_paths(out, workdir)
+    shortage = short_of_space(paths, need_mb)
+    with contextlib.suppress(OSError) if shortage else contextlib.nullcontext():
+        out.mkdir(parents=True, exist_ok=True)
+    if out.is_dir() and any(out.iterdir()):
+        parser.error("out_dir must be empty; use a new directory for each retry")
+    refusal = shortage and space_note(shortage, need_mb, "the start minimum (XAGENT_MIN_FREE_MB)")
+    if refusal:
+        print(f"xagent: refusing to start {agent}: {refusal}; free disk space, then rerun into a new out_dir", file=sys.stderr)
     if not options.effort:
         # An omitted --effort is legitimate (no effective value), but a forgotten one silently runs the CLI's default.
         print(f"xagent: no --effort given; {agent} runs at its own configured default effort", file=sys.stderr)
@@ -510,17 +550,11 @@ def main():
         changed_workdir=None, snapshot_before=None, snapshot_after=None, resolved_models=None,
         worker_result=None, launch_retries=0, completed=False, reason="incomplete",
     )
-    if shortage:
-        note = f"xagent: refusing to start {agent}: {space_note(shortage, need_mb)}; free disk space, then rerun into a new out_dir"
-        print(note, file=sys.stderr)
-        meta.update(status="BLOCKED", reason="disk_full", completed=True)
-        # Best effort: a disk this full may not take even the receipt, and the message above already says why.
+    if refusal:
         with contextlib.suppress(OSError):
-            for name, text in zip(OUT_FILES, (prompt, note + "\n", "")):
+            for name, text in zip(OUT_FILES, (prompt, "", "")):
                 (out / name).write_text(text)
-            write_meta(out, meta)
-        print(f"{agent} BLOCKED 0s -> {out}")
-        return 0
+        return block(agent, out, meta, "disk_full", f"xagent: refused to start {agent}: {refusal}")
     for name, text in zip(OUT_FILES, (prompt, "", "")):
         (out / name).write_text(text)
     write_meta(out, meta)
@@ -528,11 +562,7 @@ def main():
     try:
         before = snapshot(workdir, out) if options.mode == "ro" else None
     except (OSError, subprocess.CalledProcessError, ValueError) as error:
-        meta.update(status="BLOCKED", reason="snapshot_unavailable", completed=True)
-        (out / "agent.log").write_text(f"Cannot verify a read-only checkout: {error}\n")
-        write_meta(out, meta)
-        print(f"{agent} BLOCKED 0s -> {out}")
-        return 0
+        return block(agent, out, meta, "snapshot_unavailable", f"Cannot verify a read-only checkout: {error}")
     if options.mode == "ro":
         meta["snapshot_before"] = before
         write_meta(out, meta)
@@ -540,7 +570,6 @@ def main():
     if options.mode == "ro":
         env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["PATH"] = os.pathsep.join([env.get("PATH", ""), str(Path.home() / ".local/bin"), str(Path.home() / ".npm-global/bin"), str(Path.home() / ".grok/bin")])
-    disk_note = None
     args, stdout_path, reply_path, json_field = command(agent, options.mode, workdir, out, prompt, allowed, selection(agent, model, options.effort), meta["sandbox"])
     try:
         code, timed_out, cancelled, relaunches = run_process(agent, args, workdir, out, stdout_path, options.timeout, env)
@@ -560,25 +589,34 @@ def main():
         (out / "result.md").write_text(text)
         status = classify(code, timed_out, text)
         log_text = (out / "agent.log").read_text(errors="replace")
-        disk_note = disk_full_note(log_text, space_paths, need_mb) if code and not cancelled and not timed_out else None
-        reason = "cancelled" if cancelled else "timeout" if timed_out else "disk_full" if disk_note else failure_reason(agent, log_text) if code else "invalid_verdict" if status == "DROPOUT" else None
+        if cancelled or timed_out or not code:
+            reason = "cancelled" if cancelled else "timeout" if timed_out else "invalid_verdict" if status == "DROPOUT" else None
+        else:
+            reason, note = failure_reason(agent, log_text, paths)
+            if note:
+                report_disk_full(agent, out, note)
         meta["resolved_models"] = resolved_models(agent, payload, log_text)
         # A CLI may run its default instead of a model the account may not use, and still exit 0.
         if model and meta["resolved_models"] and status != "DROPOUT" and not any(MODEL_MATCHES[agent](model, used) for used in meta["resolved_models"]):
             status, reason = "DROPOUT", "model_mismatch"
         meta.update(status=status, reason=reason)
     except (OSError, ValueError, KeyError) as error:
-        if getattr(error, "errno", None) == errno.ENOSPC:
-            disk_note = "xagent could not write the run's output: no space left on device (ENOSPC)"
-        elif meta["exit"] and not meta["timed_out"] and not meta["cancelled"]:
-            # A CLI that crashed before writing its JSON reply lands here, not in the failure reasons above.
+        reason, note = "timeout" if meta["timed_out"] else "cancelled" if meta["cancelled"] else "execution_error", None
+        if reason == "execution_error" and getattr(error, "errno", None) == errno.ENOSPC:
+            reason, note = "disk_full", "xagent could not write the run's output: no space left on device (ENOSPC)"
+        elif reason == "execution_error" and meta["exit"]:
+            # A CLI that crashed before writing its JSON reply lands here, not in the failure reasons above; only a full
+            # disk overrides execution_error.
             log_text = ""
             with contextlib.suppress(OSError):
                 log_text = (out / "agent.log").read_text(errors="replace")
-            disk_note = disk_full_note(log_text, space_paths, need_mb)
-        meta.update(status="DROPOUT", reason="timeout" if meta["timed_out"] else "cancelled" if meta["cancelled"] else "disk_full" if disk_note else "execution_error")
+            failed, note = failure_reason(agent, log_text, paths)
+            reason = failed if note else reason
+        meta.update(status="DROPOUT", reason=reason)
         with contextlib.suppress(OSError), (out / "agent.log").open("a") as log:
             log.write(f"\nxagent: {error}\n")
+        if note:
+            report_disk_full(agent, out, note)
     if options.mode == "ro":
         try:
             after = snapshot(workdir, out)
@@ -589,18 +627,13 @@ def main():
             meta.update(changed_workdir=None)
             if meta["status"] != "DROPOUT":
                 meta.update(status="BLOCKED", reason="snapshot_unavailable")
-            with (out / "agent.log").open("a") as log:
+            with contextlib.suppress(OSError), (out / "agent.log").open("a") as log:
                 log.write(f"\nCannot verify the final checkout: {error}\n")
     meta.update(seconds=round(now() - started, 2), completed=True)
-    if meta["reason"] == "disk_full":
-        note = f"xagent: {agent} failed on a full disk: {disk_note}; free disk space, then rerun into a new out_dir"
-        print(note, file=sys.stderr)
-        with contextlib.suppress(OSError), (out / "agent.log").open("a") as log:
-            log.write(f"\n{note}\n")
     try:
         write_meta(out, meta)
     except OSError as error:
-        # The receipt stays completed=false; xagent wait reports disk_full when the out_dir's disk is still short.
+        # The receipt stays completed=false; xagent wait reports disk_full when the out_dir's disk is still full.
         print(f"xagent: cannot record the outcome ({meta['status']} {meta['reason']}) in {out}/meta.json: {error}", file=sys.stderr)
         return 3
     print(f"{agent} {meta['status']} {meta['seconds']}s -> {out}")
