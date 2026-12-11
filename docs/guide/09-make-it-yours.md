@@ -1,6 +1,6 @@
 # Make it yours
 
-poteto-mode is one person's style. The playbooks, routing, and model roles underneath it work just as well with yours. This page covers generating a personal mode, capturing lessons from a session, authoring a focused skill, and testing a skill change before you trust it.
+poteto-mode is one person's style. The playbooks, routing, and model roles underneath it work just as well with yours. This page covers generating a personal mode, capturing lessons from a session, pruning agent instructions, authoring a focused skill, and testing a skill change before you trust it.
 
 ## Generate your own mode with `$automate-me`
 
@@ -27,6 +27,10 @@ $reflect that took way too long. capture what we learned so the next run doesn't
 ```
 
 [`$reflect`](../../skills/reflect/SKILL.md) reads the transcript, keeps only lessons that would change a future agent's work, and sorts the proposals into `Accepted`, `Rejected`, and `Backlog`. It waits for your approval before any skill changes. Approve a proposal only if it would change a future decision. One weird session is an anecdote, not a rule.
+
+## Prune agent instructions with `$no-prose`
+
+Use [`$no-prose`](../../skills/no-prose/SKILL.md) to find duplicate instructions and rules a check could enforce. An audit reports proposals. When you authorize edits, verify replacement checks on actual violations and compare remaining optional text in blinded trials. Keep operating constraints and permissions in every trial.
 
 ## Author a focused skill
 
@@ -58,7 +62,7 @@ A skill edit affects every future session, so test it like the experiment it is:
 $poteto-mode run the eval playbook on this skill change. same task for both variants, candidates stay blind.
 ```
 
-The [Eval playbook](../../skills/poteto-mode/playbooks/eval.md) is built around one failure mode, the observer effect. An agent that knows it's being evaluated behaves differently. So candidate agents get an organic-looking task in sanitized directories, never the words "eval" or "candidate", and never each other's existence. One judge scores all outputs under neutral labels, and chain-following gets graded from which files each candidate actually read, not from what it claims.
+The [Eval playbook](../../skills/poteto-mode/playbooks/eval.md) is built around one failure mode, the observer effect. An agent that knows it's being evaluated behaves differently. So candidate agents get an organic-looking task in sanitized directories, never the words "eval" or "candidate", and never each other's existence. Deterministic checks run first. If subjective grading matters, one judge scores outputs under neutral labels, and chain-following gets graded from which files each candidate actually read, not from what it claims.
 
 Read every output yourself before accepting the verdict. If you disagree with the judge, suspect the rubric before you suspect your judgment.
 

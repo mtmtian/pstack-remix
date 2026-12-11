@@ -22,12 +22,16 @@ if [[ "$suite" != build ]]; then
   node --test scripts/*.test.mjs
   statechart_tests=()
   for test in skills/statechart/scripts/test/*.test.ts; do
-    if [[ "$test" == */differential.test.ts ]] && ! (cd skills/statechart/scripts/test && node --input-type=module -e 'await import("fast-check")') 2>/dev/null; then
-      printf 'Skipping %s: fast-check is not installed.\n' "$test"
+    if [[ "$test" == */render.test.ts || "$test" == */lean-render.test.ts ]] && [[ "${STATECHART_INSTALL:-}" != 1 ]]; then
+      printf 'Skipping %s: it installs Pele, Mermaid, and jsdom from npm; set STATECHART_INSTALL=1 to allow that.\n' "$test"
       continue
     fi
-    if [[ "$test" == */render.test.ts && "${STATECHART_INSTALL:-}" != 1 ]]; then
-      printf 'Skipping %s: it installs Pele, Mermaid, and jsdom from npm; set STATECHART_INSTALL=1 to allow that.\n' "$test"
+    if [[ "$test" == */differential.test.ts || "$test" == */lean-attribute.test.ts ]] && ! (cd skills/statechart/scripts/test && node --input-type=module -e 'await import("fast-check")') 2>/dev/null; then
+      if [[ "${STATECHART_INSTALL:-}" == 1 ]]; then
+        echo 'Install fast-check with npm install --prefix skills/statechart/scripts --no-package-lock' >&2
+        exit 1
+      fi
+      printf 'Skipping %s: fast-check is not installed.\n' "$test"
       continue
     fi
     statechart_tests+=("$test")

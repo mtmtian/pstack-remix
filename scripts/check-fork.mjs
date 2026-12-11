@@ -100,6 +100,7 @@ export const STANDALONE = new Set([
   "principle-subtract-before-you-add",
   "principle-test-behavior-not-implementation",
   "principle-type-system-discipline",
+  "reframe",
   "sharpen",
   "tdd",
   "teach",
@@ -111,6 +112,34 @@ export const STANDALONE = new Set([
 // heading that records the decision; a rule whose heading is gone is reported,
 // so the table cannot point at a decision the guide no longer records.
 export const REQUIRED = [
+  {
+    id: "no-prose-audit",
+    file: "skills/no-prose/SKILL.md",
+    pattern: /For an audit, report proposed edits and stop before making changes or launching experiments/,
+    hint: "an audit alone does not authorize edits or trials",
+    section: "other-skills",
+  },
+  {
+    id: "no-prose-boundaries",
+    file: "skills/no-prose/SKILL.md",
+    pattern: /Preserve permission boundaries, required checks, and operational safeguards in every condition/,
+    hint: "ablation varies only optional guidance",
+    section: "other-skills",
+  },
+  {
+    id: "statechart-lean-sandbox",
+    file: "skills/statechart/scripts/lean/sandbox.ts",
+    pattern: /"--pull=never", "--network=none", "--read-only"/,
+    hint: "Lean runs offline in a disposable container without pulling images",
+    section: "statechart",
+  },
+  {
+    id: "statechart-no-lean-download",
+    file: "skills/statechart/scripts/lean/run.ts",
+    pattern: /if \(process\.env\.STATECHART_INSTALL !== "1"\)\s*throw new Error\(/,
+    hint: "the Lean resolver asks before installing a missing toolchain",
+    section: "statechart",
+  },
   {
     id: "replay-after-pass",
     file: "skills/create-verification-skill/SKILL.md",

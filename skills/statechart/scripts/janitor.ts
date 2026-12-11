@@ -1,3 +1,4 @@
+import { stopLeanWorkers } from "./lean/sandbox.ts";
 import fs from "node:fs";
 import { finished } from "node:stream/promises";
 import { killGroup } from "./kill.ts";
@@ -10,4 +11,5 @@ await finished(process.stdin).catch(() => {});
 const running = !input.includes("exited");
 const groupOutlivesWorker = process.platform !== "win32";
 if (running || groupOutlivesWorker) await killGroup(Number(pid));
+if (dirs[1]) stopLeanWorkers(dirs[1]);
 for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true });

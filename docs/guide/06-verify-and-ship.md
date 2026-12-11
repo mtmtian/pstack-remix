@@ -84,6 +84,8 @@ $statechart what the user sees when they edit a note offline
 
 [`$statechart`](../../skills/statechart/SKILL.md) draws a Mermaid statechart of what the user sees, generated from a TLA+ model, so the picture and the checked model can't drift apart. The reader's rules ("you never see Synced while you're offline") become invariants. The chart marks each state that breaks a rule, and the report gives the shortest path to it in the reader's words. Before the hand-off, the agent reproduces each bug path in the real code, so a modeling error doesn't reach the reader as a bug. TLC and Java come from `TLA2TOOLS` and `JAVA` or from mise, and the skill downloads neither unless you set `STATECHART_INSTALL=1`, which installs them with mise. Rendering a chart as an SVG uses Pele from npm, which the agent installs only after you agree.
 
+For a Lean 4 theorem the same skill draws the lemma dependencies and proof steps. Check the report for unproven gaps, failing steps, native code and custom axioms.
+
 ## Open the PR
 
 ```text

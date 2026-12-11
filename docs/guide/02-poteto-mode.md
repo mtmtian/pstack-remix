@@ -39,6 +39,12 @@ That's a Bug fix prompt. "repro first" is a real constraint, not politeness, and
 
 A useful prompt can state the goal, a pass/fail done check, the proof to show, what you already know, and any real constraints. Leave out a hand-written skill sequence; the playbook supplies the order. See [`poteto-help` prompt guidance](../../skills/poteto-help/references/prompting.md) for examples. If you are unsure which skill fits, invoke `$pstack-codex:poteto-help` in Codex or `/pstack:poteto-help` in Claude Code.
 
+If the problem is hard to name, start with [`$reframe`](../../skills/reframe/SKILL.md). It distinguishes likely problems, checks terminology against real examples and rewrites your request.
+
+```text
+$reframe The settings page saves some fields immediately and others only on submit. People lose edits.
+```
+
 For a restatement of your goal and the problem alone, with no playbook, run [`$in-your-own-words`](../../skills/in-your-own-words/SKILL.md). When you're unsure whether a prompt is aimed right, run [`$sharpen`](../../skills/sharpen/SKILL.md) on it before you send it:
 
 ```text

@@ -1,12 +1,12 @@
 # Shared pstack adaptation
 
-Upstream pstack 0.15.46 at `0b46ec399d55f2829e88822998f53b84944837d3`, synced 2026-11-21. MIT attribution is preserved.
+Upstream pstack 0.15.51 at `aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb`, synced 2026-12-12. MIT attribution is preserved.
 
 This guide records what this fork does differently from upstream and why. Each section states the current decision; the [sync log](#sync-log) says when each sync landed, and its pull request holds the details of that sync.
 
 ## Maintained source
 
-The repository `mtmtian/pstack-remix` is maintained as one checkout per machine for every host. `.codex-plugin/plugin.json` preserves the installed Codex name; `.claude-plugin/plugin.json` exposes the Claude name `pstack`; the root `plugin.json` is the Antigravity manifest. The repository includes native marketplace manifests for Codex and Claude Code, named `pstack-local`. Existing Codex `personal` registrations may keep pointing at the same checkout. All hosts consume the same 58 skills, 22 playbooks, 2 agent files, and runtime helpers. Host caches are generated installation artifacts, never edit targets. Installing the package arms no messages, remote writes, webhooks, goals, or scheduled runs.
+The repository `mtmtian/pstack-remix` is maintained as one checkout per machine for every host. `.codex-plugin/plugin.json` preserves the installed Codex name; `.claude-plugin/plugin.json` exposes the Claude name `pstack`; the root `plugin.json` is the Antigravity manifest. The repository includes native marketplace manifests for Codex and Claude Code, named `pstack-local`. Existing Codex `personal` registrations may keep pointing at the same checkout. All hosts consume the same 60 skills, 22 playbooks, 2 agent files, and runtime helpers. Host caches are generated installation artifacts, never edit targets. Installing the package arms no messages, remote writes, webhooks, goals, or scheduled runs.
 
 Shared preferences live at `~/.config/pstack/config.json`. `bin/config.mjs` supplies read-only resolution, idempotent initialization/legacy import, host-scoped updates, null-to-remove overrides, validation, locking, and atomic writes. A concrete model ID cannot be stored in the common policy. An `xagent:<agent>` entry can, because `bin/xagent` dispatches it to the named local agent CLI the same way from either host; so can `xagent:<agent>/<model>`, whose model goes only to that CLI's own model flag. `bin/xagent --effort` maps the worker's effort to each CLI's own effort flag, and the receipt records the requested model and effort. Actual model/effort availability is still checked by each running host. No global host model or permission setting is changed by setup.
 
@@ -19,7 +19,7 @@ Shared preferences live at `~/.config/pstack/config.json`. `bin/config.mjs` supp
 - Skill placement, discovery links, and authoring are in `references/project-skills.md`, linked from the skills and the playbook that create or edit skills. Canonical project skills stay in `.agents/skills`, with individual non-overwriting `.claude/skills` links for discovery. Existing projects are not rewritten by installation.
 - Transcript listing is in `references/session-history.md`, linked from `recall`, `correct`, and `automate-me`.
 
-The 26 short guidance skills listed in `STANDALONE` in `scripts/check-fork.mjs` (the principles, `bro`, `in-your-own-words`, `sharpen`, `tdd`, `teach`, and `typescript-best-practices`) do not link the contract, as upstream's never did. They use nothing in it: no delegation, model choice, remote write, schedule, or history, and the link made every call read 17–19KB of contract and host adapter first. 19 of them differ from upstream only by the removed `disable-model-invocation` line. A skill that starts to need the contract leaves the list and links it again.
+The 27 short guidance skills listed in `STANDALONE` in `scripts/check-fork.mjs` (the principles, `bro`, `in-your-own-words`, `reframe`, `sharpen`, `tdd`, `teach`, and `typescript-best-practices`) do not link the contract, as upstream's never did. They use nothing in it: no delegation, model choice, remote write, schedule, or history, and the link made every call read 17–19KB of contract and host adapter first. 19 of them differ from upstream only by the removed `disable-model-invocation` line. A skill that starts to need the contract leaves the list and links it again.
 
 The contract and the shipped skills do not name the user's browser. The user's global instructions on each host already name `ego-browser`, and the Codex adapter keeps user-specific rules out of the plugin, so shipped text says to use the browser the user's or host's instructions name.
 
@@ -82,6 +82,7 @@ The [fork guards](./docs/ci.md#fork-guards) reject the denylisted Cursor primiti
 
 | Upstream | Synced | From | Pull request |
 |---|---|---|---|
+| 0.15.51 (`aa9d1dfe`, #1324, #1326, #1366, #1389, #1422) | 2026-12-12 | 0.15.46 (`0b46ec39`) | #50 |
 | 0.15.46 (`0b46ec39`, #1236–#1292) | 2026-11-21 | 0.15.36 (`c742dd61`) | #42 |
 | 0.15.36 (`c742dd61`, #977–#1043) | 2026-10-30 | 0.15.32 (`e73df471`) | #31, #32 (interrogate, #986) |
 | 0.15.32 (`e73df471`, #791–#807) | 2026-10-24 | 0.15.30 (`4ec7ffa1`) | #25 |
@@ -139,7 +140,9 @@ statechart takes upstream's TypeScript compiler (#977, with #981 and #982), and 
 
 The command downloads nothing on its own: `findTlc` in `run.ts` runs `mise install` only when `STATECHART_INSTALL=1` is set, and otherwise exits 2 with that command, where upstream installs on the first run. The skill tells the agent to ask the user before setting it, and `references/render.md` to ask before installing Pele from npm and to show the Mermaid text without it. `findTlc` also resolves a relative `JAVA` or `TLA2TOOLS` to an absolute path, because Java runs in TLC's scratch folder, and keeps the bare `java` fallback. A `JAVA` with either `/` or `\` counts as a path, since #1292 supports native Windows. `test/fork.test.ts` checks both without TLC and fails on upstream's `run.ts`.
 
-The runtime gate downloads nothing either: `scripts/check.sh` runs statechart's render test, which installs Pele, Mermaid, and jsdom from npm, only when `STATECHART_INSTALL=1` is set, as CI sets it. [Run the CI checks locally](./docs/ci.md) says which other statechart tests skip. The launcher's symlink test resolves its temporary folder first, because a relative link computed from macOS's `/var/folders` path breaks under its real `/private/var` path.
+Lean proof charts (#1366, #1389) run Lake and Lean only in a local Docker image named by `STATECHART_LEAN_IMAGE`. The CLI stages regular project sources and runs offline as an unprivileged user with read-only mounts and disposable scratch space. No host resolver, image pull or automatic installation is allowed. The inner resolver still guards mise and elan. Replay works without Docker. See [setup and limitations](skills/statechart/SKILL.md#lean-4-proofs).
+
+The offline runtime gate downloads nothing. `scripts/check.sh` runs both statechart render tests, which install Pele, Mermaid, and jsdom from npm, only when `STATECHART_INSTALL=1` is set, as CI sets it. [Run the CI checks locally](./docs/ci.md) says which other statechart tests skip. The launcher's symlink test resolves its temporary folder first, because a relative link computed from macOS's `/var/folders` path breaks under its real `/private/var` path.
 
 ### interrogate
 
@@ -149,6 +152,8 @@ interrogate takes upstream's adversaries (#986): each one tries to break the cha
 
 ### Other skills
 
+- `reframe` is standalone guidance like `sharpen`. It uses public terminology for source checks and keeps private examples local. Both new skills use the normal host invocation policy.
+- `no-prose` uses the runtime contract. Audit requests stop at proposals. Trials vary optional guidance only. Missing traces, contamination and inconclusive results cannot justify removing instructions. The eval playbook keeps host-scoped transcript access and configurable model roles, with deterministic grading before any subjective judge.
 - poteto-help uses the Codex and Claude entry points, reads the shared `~/.config/pstack/config.json` policy, links to this checkout, and does not claim Cursor Custom Modes, `/loop`, Cursor model paths, or Cursor delegation tools.
 - `sharpen` keeps upstream's prompt: it hands back the rewritten prompt and does not do the task.
 - `ketchup-video` is model-invocable, with its video embedded when the host can show it and otherwise linked as a local file.
@@ -166,7 +171,7 @@ A lead that told a worker to change files only with its edit tools saw the worke
 
 ## Antigravity integration
 
-Antigravity imports this same checkout through its native root `plugin.json` with `agy plugin install <source>`. Read its installed version with `agy plugin list`; updating the Claude/Codex manifests does not update the Antigravity installation. Native installation processes the existing 58 skills and agent templates without adding hooks or MCP servers. Host copies are generated by each normal installer, never edited directly.
+Antigravity imports this same checkout through its native root `plugin.json` with `agy plugin install <source>`. Read its installed version with `agy plugin list`; updating the Claude/Codex manifests does not update the Antigravity installation. Native installation processes the existing 60 skills and agent templates without adding hooks or MCP servers. Host copies are generated by each normal installer, never edited directly.
 
 The Antigravity runtime adapter reads the same `~/.config/pstack/config.json` through `show --host antigravity`, using common policy only. Codex and Claude-specific model overrides are excluded. Antigravity config writes are not enabled by this integration; missing config remains read-only. Actual host tool/model capabilities and authorization still govern execution. Read `references/antigravity-runtime.md` before running workflows there.
 
