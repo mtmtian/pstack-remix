@@ -12,7 +12,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const corpus = path.join(here, "lean-corpus");
 const entryTs = path.join(here, "../statechart.ts");
 const read = (file: string) => fs.readFileSync(file, "utf8");
-const skipLive = !process.env.LEAN_SYSROOT;
+const skipLive = !process.env.STATECHART_LEAN_IMAGE;
 
 function runLiveCli(file: string, theorem: string, out: string) {
   return spawnSync(process.execPath, [entryTs, file, theorem, "--out", out], {
@@ -205,8 +205,8 @@ test(
         }
       }
 
-      const baseDir = path.join(tmp, "base-pkg");
       const extDir = path.join(tmp, "ext-pkg");
+      const baseDir = path.join(extDir, "base-pkg");
       fs.mkdirSync(baseDir, { recursive: true });
       fs.mkdirSync(extDir, { recursive: true });
       fs.writeFileSync(
@@ -217,7 +217,7 @@ test(
       fs.writeFileSync(path.join(baseDir, "BaseLib.lean"), "theorem baseBad : 1 = 2 := by sorry\n");
       fs.writeFileSync(
         path.join(extDir, "lakefile.lean"),
-        'import Lake\nopen Lake DSL\npackage extPkg where\nrequire basePkg from "../base-pkg"\n@[default_target]\nlean_lib ExtLib\n',
+        'import Lake\nopen Lake DSL\npackage extPkg where\nrequire basePkg from "base-pkg"\n@[default_target]\nlean_lib ExtLib\n',
       );
       fs.writeFileSync(path.join(extDir, "lean-toolchain"), "leanprover/lean4:v4.34.1\n");
       const extFile = path.join(extDir, "ExtLib.lean");

@@ -63,7 +63,7 @@ test("without STATECHART_INSTALL, Lean toolchain resolution never invokes mise i
   const { TLA2TOOLS: _jar, JAVA: _java, STATECHART_INSTALL: _install, STATECHART_LEAN_REPLAY: _replay, ...rest } = process.env;
   const r = spawnSync(
     process.execPath,
-    [entry, lean, "main", "--out", path.join(dir, "out")],
+    [path.join(here, "lean-native-fixture.ts"), lean],
     {
       cwd: dir,
       encoding: "utf8",
@@ -93,7 +93,7 @@ test("without STATECHART_INSTALL, Lean resolution never invokes an elan proxy", 
   const { TLA2TOOLS: _jar, JAVA: _java, STATECHART_INSTALL: _install, STATECHART_LEAN_REPLAY: _replay, ...rest } = process.env;
   const r = spawnSync(
     process.execPath,
-    [entry, lean, "main", "--out", path.join(dir, "out")],
+    [path.join(here, "lean-native-fixture.ts"), lean],
     {
       cwd: dir,
       encoding: "utf8",

@@ -33,11 +33,21 @@ Run against a `.lean` file pinned to Lean `v4.34.1`, or a standalone `.lean` fil
 
 - `THEOREM` takes a full declaration name or a unique dotted suffix in `FILE.lean`. Unsafe declarations and non-theorem definitions exit 2.
 - Point `--out` at a scratch folder outside the repo so charts stay out of your checkout. Without `--out`, output goes to `<short-theorem>-proof` beside `FILE.lean`.
-- `--view FILE` applies a plain-English view module to `lemmas.mmd` and `proof.mmd`.
+- `--view FILE` applies a plain-English view module to `lemmas.mmd` and `proof.mmd`. Use only a trusted view you control. It runs as code on the host.
 - `--tactics` shows raw Lean tactic lines inside `proof.mmd` boxes.
 - `--config` applies only to TLA+ specs and exits 2 on `.lean` inputs.
-- Toolchain lookup checks `LEAN_SYSROOT`, then `lean` and `lake` on `PATH` from the package root, then a pinned `mise` `http:lean` toolchain for `v4.34.1`. Every resolved binary must report `v4.34.1`. Any other pin or version exits 2. An elan proxy can install a missing pinned toolchain when invoked, so statechart does not use elan proxies unless `STATECHART_INSTALL=1` is set. Point `LEAN_SYSROOT` at an existing toolchain to use one managed by elan. A missing toolchain downloads nothing unless `STATECHART_INSTALL=1` is set. Ask the user before setting it.
-- Runs on a Lake package call `lake setup-file` in place. `lake setup-file` writes the gitignored `.lake/` folder and may create `lake-manifest.json` when the package has none. Copy the Lake package into a temporary folder first so `.lake/` stays out of your checkout.
+- Live checks require a local Docker daemon and a trusted local Linux image with Node 24, `timeout`, Lean and Lake v4.34.1. Set `STATECHART_LEAN_IMAGE` to its name. No image is pulled and there is no host fallback. Host `LEAN_SYSROOT`, `STATECHART_INSTALL` and custom extractor commands cannot enable native execution.
+- Each check stages a loose file or the package’s regular Lean sources, toolchain pin, Lake config and manifest. The offline container copies them to private scratch space for `lake setup-file` and elaboration. Hidden paths, symlinks and dependencies outside the package are unavailable. Use self-contained packages. Live runs have a five-minute limit.
+- To replay saved facts without Docker, set `STATECHART_LEAN_REPLAY` to a matching `facts.json`. Replay does not recompile the proof.
+
+To prepare an image explicitly, place a trusted unpacked Linux Lean 4.34.1 distribution for your Docker architecture in `lean/` in an otherwise empty build folder with this Dockerfile:
+
+```dockerfile
+FROM node:24-bookworm-slim
+COPY lean/ /opt/lean/
+```
+
+Build with `docker build -t local-lean:4.34.1 .` and set `export STATECHART_LEAN_IMAGE=local-lean:4.34.1`.
 
 ## TLA+ workflow
 

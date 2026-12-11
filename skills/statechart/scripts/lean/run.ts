@@ -2,6 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { sandboxCommand, stopLeanContainer } from "./sandbox.ts";
 import { parseFacts } from "./frontends/facts.ts";
 import { type Facts, shortName, SUPPORTED_LEAN } from "./ir.ts";
 import {
@@ -344,11 +345,12 @@ function bareSetup(filePath: string): string {
   });
 }
 
-export async function extractFactsBatch(input: {
+// Only the container entrypoint and controlled native test fixtures use this.
+export async function extractNativeBatch(input: {
   file: string;
   theorems: readonly string[];
   signal?: AbortSignal;
-}): Promise<Facts[]> {
+}): Promise<string[]> {
   if (input.theorems.length === 0) return [];
   const absFile = path.resolve(input.file);
   if (!fs.existsSync(absFile)) throw new Error(`Cannot find Lean file ${input.file}.`);
@@ -412,7 +414,7 @@ export async function extractFactsBatch(input: {
         `Extract.lean returned ${lines.length} results for ${input.theorems.length} theorems in ${relFile}.`,
       );
     }
-    return lines.map(parseFacts);
+    return lines;
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -443,6 +445,20 @@ export async function extractFacts(input: {
     return facts;
   }
 
+  const [facts] = await extractFactsBatch({
+    file: input.file,
+    theorems: [input.theorem],
+    signal: input.signal,
+  });
+  return facts;
+}
+
+export async function extractFactsBatch(input: {
+  file: string;
+  theorems: readonly string[];
+  signal?: AbortSignal;
+}): Promise<Facts[]> {
+  if (!input.theorems.length) return [];
   const absFile = path.resolve(input.file);
   if (!fs.existsSync(absFile)) throw new Error(`Cannot find Lean file ${input.file}.`);
 
@@ -452,25 +468,25 @@ export async function extractFacts(input: {
     : undefined;
   if (pinnedVersion) assertSupportedLean(pinnedVersion);
 
-  const customCmd = process.env.STATECHART_LEAN_EXTRACT_CMD;
-  if (customCmd) {
-    const res = await runChild({
-      file: process.execPath,
-      args: [customCmd, absFile, input.theorem],
-      cwd: pkg.dir,
+  const command = sandboxCommand(pkg.dir, absFile, pkg.hasLakefile, input.theorems);
+  try {
+    const result = await runChild({
+      file: "docker",
+      args: command.args,
+      cwd: command.temp,
       env: process.env,
       signal: input.signal,
     });
-    if (res.status !== 0) {
-      throw new Error(res.stderr.trim() || `Extractor exited ${res.status}.`);
+    if (result.status !== 0) {
+      if (result.stderr.includes("unsafe declaration")) throw new Error("Lean rejected an unsafe declaration.");
+      if (result.stderr.includes("not a theorem")) throw new Error("Lean target is not a theorem.");
+      throw new Error("Isolated Lean check failed. Verify Docker, the local image and its offline dependencies.");
     }
-    return parseFacts(res.stdout);
+    const lines = result.stdout.trim().split(/\r?\n/);
+    if (lines.length !== input.theorems.length) throw new Error("Unexpected number of Lean results.");
+    return lines.map(parseFacts);
+  } finally {
+    if (input.signal?.aborted) stopLeanContainer(command.temp);
+    command.cleanup();
   }
-
-  const [facts] = await extractFactsBatch({
-    file: absFile,
-    theorems: [input.theorem],
-    signal: input.signal,
-  });
-  return facts;
 }

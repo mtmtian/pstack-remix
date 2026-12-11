@@ -127,6 +127,13 @@ export const REQUIRED = [
     section: "other-skills",
   },
   {
+    id: "statechart-lean-sandbox",
+    file: "skills/statechart/scripts/lean/sandbox.ts",
+    pattern: /"--pull=never", "--network=none", "--read-only"/,
+    hint: "Lean runs offline in a disposable container without pulling images",
+    section: "statechart",
+  },
+  {
     id: "statechart-no-lean-download",
     file: "skills/statechart/scripts/lean/run.ts",
     pattern: /if \(process\.env\.STATECHART_INSTALL !== "1"\)\s*throw new Error\(/,

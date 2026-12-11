@@ -176,6 +176,14 @@ test("lean CLI enforces --out safety for non-empty dir, existing file, broken li
   }
 });
 
+function writeSlowDocker(tmp: string, marker: string) {
+  fs.writeFileSync(
+    path.join(tmp, "docker"),
+    `#!/usr/bin/env node\nrequire("node:fs").writeFileSync(${JSON.stringify(marker)}, String(process.pid));\nsetInterval(() => {}, 1000);\n`,
+    { mode: 0o755 },
+  );
+}
+
 for (const [sig, expectedCode] of [
   ["SIGINT", 130],
   ["SIGTERM", 143],
@@ -186,15 +194,11 @@ for (const [sig, expectedCode] of [
       const leanPath = path.join(tmp, "Slow.lean");
       fs.writeFileSync(leanPath, "theorem t : True := trivial\n");
       const marker = path.join(tmp, "started.pid");
-      const fakeExtractor = path.join(tmp, "slow-extract.mjs");
-      fs.writeFileSync(
-        fakeExtractor,
-        `import fs from "node:fs";\nfs.writeFileSync(${JSON.stringify(marker)}, String(process.pid));\nsetInterval(() => {}, 1000);\n`,
-      );
+      writeSlowDocker(tmp, marker);
       const out = path.join(tmp, "out");
       const child = spawn(process.execPath, [entryTs, leanPath, "t", "--out", out], {
         stdio: ["ignore", "pipe", "pipe"],
-        env: { ...process.env, STATECHART_LEAN_EXTRACT_CMD: fakeExtractor },
+        env: { ...process.env, PATH: tmp + path.delimiter + process.env.PATH, STATECHART_LEAN_IMAGE: "local-lean:4.34.1" },
       });
 
       const stderrChunks: string[] = [];
@@ -241,9 +245,9 @@ test("LEAN_SYSROOT rejects mismatched Lean versions before running Extract.lean"
     });
     const leanFile = path.join(tmp, "T.lean");
     fs.writeFileSync(leanFile, "theorem t : True := trivial\n");
-    const r = runCli({
-      args: [leanFile, "t", "--out", path.join(tmp, "out")],
-      env: { LEAN_SYSROOT: path.join(tmp, "fake-sysroot") },
+    const r = spawnSync(process.execPath, [path.join(here, "lean-native-fixture.ts"), leanFile], {
+      encoding: "utf8",
+      env: { ...process.env, LEAN_SYSROOT: path.join(tmp, "fake-sysroot") },
     });
     assert.equal(r.status, 2);
     assert.match(r.stderr, /is Lean v4\.32\.2, but statechart requires v4\.34\.1/);
@@ -255,18 +259,16 @@ test("LEAN_SYSROOT rejects mismatched Lean versions before running Extract.lean"
 
 test("extractFacts AbortSignal kills spawned child process", async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "statechart-lean-abort-"));
-  const prevCmd = process.env.STATECHART_LEAN_EXTRACT_CMD;
+  const prevPath = process.env.PATH;
+  const prevImage = process.env.STATECHART_LEAN_IMAGE;
   const prevReplay = process.env.STATECHART_LEAN_REPLAY;
   try {
     const leanPath = path.join(tmp, "Slow.lean");
     fs.writeFileSync(leanPath, "theorem t : True := trivial\n");
     const marker = path.join(tmp, "pid");
-    const fakeExtractor = path.join(tmp, "slow.mjs");
-    fs.writeFileSync(
-      fakeExtractor,
-      `import fs from "node:fs";\nfs.writeFileSync(${JSON.stringify(marker)}, String(process.pid));\nsetInterval(() => {}, 1000);\n`,
-    );
-    process.env.STATECHART_LEAN_EXTRACT_CMD = fakeExtractor;
+    writeSlowDocker(tmp, marker);
+    process.env.PATH = tmp + path.delimiter + prevPath;
+    process.env.STATECHART_LEAN_IMAGE = "local-lean:4.34.1";
     delete process.env.STATECHART_LEAN_REPLAY;
 
     const ac = new AbortController();
@@ -285,8 +287,10 @@ test("extractFacts AbortSignal kills spawned child process", async () => {
     }
     assert.equal(alive, false, "aborted child survived");
   } finally {
-    if (prevCmd === undefined) delete process.env.STATECHART_LEAN_EXTRACT_CMD;
-    else process.env.STATECHART_LEAN_EXTRACT_CMD = prevCmd;
+    if (prevPath === undefined) delete process.env.PATH;
+    else process.env.PATH = prevPath;
+    if (prevImage === undefined) delete process.env.STATECHART_LEAN_IMAGE;
+    else process.env.STATECHART_LEAN_IMAGE = prevImage;
     if (prevReplay === undefined) delete process.env.STATECHART_LEAN_REPLAY;
     else process.env.STATECHART_LEAN_REPLAY = prevReplay;
     fs.rmSync(tmp, { recursive: true, force: true });

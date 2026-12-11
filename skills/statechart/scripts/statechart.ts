@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { stopLeanWorkers } from "./lean/sandbox.ts";
 import { type ChildProcess, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -223,7 +224,10 @@ try {
     } else exitCode = 2;
   } finally {
     fs.rmSync(stage, { recursive: true, force: true });
-    if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
+    if (tmp) {
+      if (command.mode === "lean") stopLeanWorkers(tmp);
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
     janitor?.kill("SIGKILL");
   }
   process.exit(exitCode);

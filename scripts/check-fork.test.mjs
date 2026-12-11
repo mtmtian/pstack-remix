@@ -442,6 +442,7 @@ test("Given a link into a dot directory the scan does not enter, When its target
 const DROPPED = [
   ["no-prose-audit", "skills/no-prose/SKILL.md", "stop before making changes or launching experiments", "proceed with changes"],
   ["no-prose-boundaries", "skills/no-prose/SKILL.md", "and operational safeguards in every condition", "only in the baseline"],
+  ["statechart-lean-sandbox", "skills/statechart/scripts/lean/sandbox.ts", '"--network=none", ', ""],
   ["statechart-no-lean-download", "skills/statechart/scripts/lean/run.ts", 'if (process.env.STATECHART_INSTALL !== "1")', "if (false)"],
   ["replay-after-pass", "skills/create-verification-skill/SKILL.md", "Write a replay only after a drive's end-state check passed", ""],
   ["replay-stale-line", "skills/create-verification-skill/SKILL.md", "`stale: <reason> at <step>`", "a failure"],
