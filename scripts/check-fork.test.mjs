@@ -440,6 +440,9 @@ test("Given a link into a dot directory the scan does not enter, When its target
 // What a sync loses for each required decision: [rule, file, local text, what replaces it].
 // Replacements quote upstream's wording at the pin where upstream has its own; null text deletes the file.
 const DROPPED = [
+  ["no-prose-audit", "skills/no-prose/SKILL.md", "stop before making changes or launching experiments", "proceed with changes"],
+  ["no-prose-boundaries", "skills/no-prose/SKILL.md", "and operational safeguards in every condition", "only in the baseline"],
+  ["statechart-no-lean-download", "skills/statechart/scripts/lean/run.ts", 'if (process.env.STATECHART_INSTALL !== "1")', "if (false)"],
   ["replay-after-pass", "skills/create-verification-skill/SKILL.md", "Write a replay only after a drive's end-state check passed", ""],
   ["replay-stale-line", "skills/create-verification-skill/SKILL.md", "`stale: <reason> at <step>`", "a failure"],
   ["replay-runs-first", "skills/maintain-verification-skill/SKILL.md", "Run a feature's replay first when it has one", ""],

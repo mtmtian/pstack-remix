@@ -7,6 +7,7 @@ Replace the goal, paths, and checks with the real ones. These examples use `pote
 - `poteto-mode read <thread>. Restate the underlying issue plainly before doing anything. Don't change code yet.`
 - `in-your-own-words <long or messy ask>`
 - `sharpen <the prompt you're about to send>`
+- `reframe <what you are building, in your own words>`
 - `poteto-mode investigate why <symptom>. Give me what we know, which evidence you used, and your best hypotheses. Don't change code yet.`
 - `Use how to trace <subsystem>, then why to find the evidence behind the recent change.`
 - `Recall my work on <topic> from last week, then read this issue.`
@@ -32,6 +33,8 @@ Replace the goal, paths, and checks with the real ones. These examples use `pote
 - `Plan the migration from <library> to <target>. Preserve current behavior, including known bugs, and give each step a verification check.`
 
 ## Review and ship
+
+- `no-prose <directory>` audits instructions. Request edits explicitly to replace enforceable rules with checks and test remaining guidance.
 
 - `Interrogate the whole branch against its intent. Do not change anything; report only defects or regressions a run proves.` Read the Dropped list too.
 - `create-formal-verification-skill prove <property> holds in <module>, even when <steps> interleave or retry.` After merges or refactors in that code: `maintain-formal-verification-skill`.

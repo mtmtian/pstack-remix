@@ -46,9 +46,11 @@ jobs:
         run: |
           brew install coreutils
           echo "$(brew --prefix coreutils)/libexec/gnubin" >> "$GITHUB_PATH"
+      - name: Install statechart property-test dependency
+        run: npm install --prefix skills/statechart/scripts --ignore-scripts --no-package-lock --no-audit --no-fund
       - run: bash scripts/check.sh runtime
         env:
-          # Lets statechart's render test install Pele, Mermaid, and jsdom from npm.
+          # Lets statechart's render tests install Pele, Mermaid, and jsdom from npm.
           STATECHART_INSTALL: "1"
 
   build:

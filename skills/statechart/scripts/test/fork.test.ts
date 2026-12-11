@@ -55,6 +55,56 @@ test("STATECHART_INSTALL=1 lets the command install TLC and Java with mise", () 
   assert.match(fs.readFileSync(mise.log, "utf8"), /^install java@\S+ http:tla2tools/m);
 });
 
+test("without STATECHART_INSTALL, Lean toolchain resolution never invokes mise install", () => {
+  const mise = fakeMise(0);
+  const dir = scratch();
+  const lean = path.join(dir, "Main.lean");
+  fs.writeFileSync(lean, "theorem main : True := by trivial\n");
+  const { TLA2TOOLS: _jar, JAVA: _java, STATECHART_INSTALL: _install, STATECHART_LEAN_REPLAY: _replay, ...rest } = process.env;
+  const r = spawnSync(
+    process.execPath,
+    [entry, lean, "main", "--out", path.join(dir, "out")],
+    {
+      cwd: dir,
+      encoding: "utf8",
+      env: { ...rest, PATH: `${mise.dir}:/usr/bin:/bin` },
+    },
+  );
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /downloads nothing unless STATECHART_INSTALL=1 is set; then it runs: mise install http:lean/);
+  assert.doesNotMatch(fs.readFileSync(mise.log, "utf8"), /^install\b/m);
+});
+
+test("without STATECHART_INSTALL, Lean resolution never invokes an elan proxy", () => {
+  const dir = scratch();
+  const proxyDir = path.join(dir, ".elan", "bin");
+  fs.mkdirSync(proxyDir, { recursive: true });
+  const log = path.join(dir, "elan.log");
+  const elan = path.join(proxyDir, "elan");
+  script(elan, `echo "$*" >> '${log}'\nprintf 'Lean (version 4.34.1)\\n'`);
+  fs.symlinkSync(elan, path.join(proxyDir, "lean"));
+  fs.symlinkSync(elan, path.join(proxyDir, "lake"));
+  const aliasDir = path.join(dir, "aliases");
+  fs.mkdirSync(aliasDir);
+  fs.symlinkSync(path.join(proxyDir, "lean"), path.join(aliasDir, "lean"));
+  fs.symlinkSync(path.join(proxyDir, "lake"), path.join(aliasDir, "lake"));
+  const lean = path.join(dir, "Main.lean");
+  fs.writeFileSync(lean, "theorem main : True := by trivial\n");
+  const { TLA2TOOLS: _jar, JAVA: _java, STATECHART_INSTALL: _install, STATECHART_LEAN_REPLAY: _replay, ...rest } = process.env;
+  const r = spawnSync(
+    process.execPath,
+    [entry, lean, "main", "--out", path.join(dir, "out")],
+    {
+      cwd: dir,
+      encoding: "utf8",
+      env: { ...rest, PATH: `${aliasDir}:/usr/bin:/bin` },
+    },
+  );
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /elan proxy, which automatically installs a missing project toolchain/);
+  assert.equal(fs.existsSync(log), false, "the elan proxy was invoked");
+});
+
 test("relative JAVA and TLA2TOOLS resolve from where the command started, not from TLC's scratch folder", () => {
   const cwd = scratch();
   const log = path.join(cwd, "java.log");

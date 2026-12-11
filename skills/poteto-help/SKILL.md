@@ -55,6 +55,7 @@ The default for non-trivial work is `poteto-mode`, which routes to other skills 
 | Do a non-trivial task with a rigorous workflow | [`poteto-mode`](../poteto-mode/SKILL.md) |
 | Check that the agent understood your goal and the problem before it starts | [`in-your-own-words`](../in-your-own-words/SKILL.md) |
 | Get a prompt rewritten deeper, not bigger, before sending it: what a top professional would add, their raw material and methods, and an outside check. It returns the prompt and doesn't do the task | [`sharpen`](../sharpen/SKILL.md) |
+| Identify the likely problem and learn the expert terms for it with checked sources | [`reframe`](../reframe/SKILL.md) |
 | Understand what code does or where code should live | [`how`](../how/SKILL.md) |
 | Trace why code is shaped this way or why a number changed | [`why`](../why/SKILL.md) |
 | Understand a change in plain language | [`teach`](../teach/SKILL.md) |
@@ -76,7 +77,7 @@ The default for non-trivial work is `poteto-mode`, which routes to other skills 
 | Update a verification skill and its feature map | [`maintain-verification-skill`](../maintain-verification-skill/SKILL.md) |
 | Formally verify a race, invariant, or other property that tests rarely reach | [`create-formal-verification-skill`](../create-formal-verification-skill/SKILL.md) |
 | Bring a formal verification back in line after the code it covers changed, and learn whether a failure is drift or a bug | [`maintain-formal-verification-skill`](../maintain-formal-verification-skill/SKILL.md) |
-| Show a PM or designer what the user sees as a chart checked by a TLA+ model, with the shortest path to each state that breaks a rule | [`statechart`](../statechart/SKILL.md) |
+| Chart a TLA+ model or Lean 4 proof and locate rule violations or proof gaps | [`statechart`](../statechart/SKILL.md) |
 | Vet a performance measurement | [`benchmark-checklist`](../benchmark-checklist/SKILL.md) |
 | Design a rigorous run when no playbook fits | [`figure-it-out`](../figure-it-out/SKILL.md) |
 | Keep a decision record for later review | [`show-me-your-work`](../show-me-your-work/SKILL.md) |
@@ -84,6 +85,7 @@ The default for non-trivial work is `poteto-mode`, which routes to other skills 
 | Draft a personal mode from authorized work history | [`automate-me`](../automate-me/SKILL.md) |
 | Turn a finished task's lessons into approved skill edits | [`reflect`](../reflect/SKILL.md) |
 | Prevent repeated engineering mistakes | [`correct`](../correct/SKILL.md) |
+| Audit agent instructions and test which text matters | [`no-prose`](../no-prose/SKILL.md) |
 | Dispatch a local external-agent CLI | [`xagent`](../xagent/SKILL.md) |
 | Find the right pstack entry point | `poteto-help` |
 
@@ -124,6 +126,7 @@ For a run that drifts, [`references/prompting.md`](references/prompting.md) has 
 
 - [`automate-me`](../automate-me/SKILL.md) drafts a personal entry from authorized work history.
 - [`reflect`](../reflect/SKILL.md) proposes skill edits after a task; the user reviews them.
+- `correct` starts from repeated mistakes. `no-prose` starts from existing instructions and tests whether they help.
 - Ask `poteto-mode` to write a skill for a workflow; the Eval playbook can test the change.
 - Fix a misbehaving shared skill in its own change, not inside unrelated feature work.
 
